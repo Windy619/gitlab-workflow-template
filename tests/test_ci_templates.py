@@ -104,6 +104,45 @@ class TemplatesTest(unittest.TestCase):
         self.assertFalse([rule for rule in rules if "CI_OPEN_MERGE_REQUESTS" in rule])
         self.assertEqual(base["stages"], list(STAGES))
 
+    def test_deploy_base_is_never_interrupted_nor_scheduled(self):
+        _, base = load_template("base.yml")
+        deploy = base[".deploy"]
+        self.assertIs(deploy["interruptible"], False)
+        self.assertIn({"if": '$CI_PIPELINE_SOURCE == "schedule"', "when": "never"}, deploy["rules"])
+
+    def test_audits_only_warn_on_merge_requests(self):
+        audits = []
+        for name in template_names():
+            declared, raw = load_template(name)
+            for job_name, job in jobs(render(raw, defaults(declared))).items():
+                if job_name.endswith("_audit"):
+                    audits.append(job_name)
+                    with self.subTest(template=name, job=job_name):
+                        self.assertEqual(job["rules"], [
+                            {"if": '$CI_PIPELINE_SOURCE == "merge_request_event"', "allow_failure": True},
+                            {"when": "on_success"},
+                        ])
+        self.assertEqual(sorted(audits), ["test_composer_audit", "test_npm_audit", "test_pip_audit"])
+
+    def test_root_paths_never_rely_on_a_dot_prefix(self):
+        # GitLab ne résout pas ./fichier dans rules:exists ni dans cache:key:files.
+        for name in template_names():
+            declared, raw = load_template(name)
+            for job_name, job in render(raw, defaults(declared)).items():
+                if not isinstance(job, dict):
+                    continue
+                paths = [path for rule in job.get("rules", []) for path in rule.get("exists", [])]
+                paths += job.get("cache", {}).get("key", {}).get("files", [])
+                for path in paths:
+                    if path.startswith("./"):
+                        with self.subTest(template=name, job=job_name, path=path):
+                            self.assertIn(path[2:], paths)
+
+    def test_repository_pipeline_runs_every_template(self):
+        with open(os.path.join(ROOT, ".gitlab-ci.yml"), encoding="utf-8") as handle:
+            included = {include["local"] for include in yaml.safe_load(handle)["include"]}
+        self.assertEqual(included, {"ci/" + name for name in template_names()})
+
     def test_starters_pin_one_version_of_existing_templates(self):
         versions = set()
         for starter, include in starter_includes():

@@ -21,8 +21,8 @@ spec:
       default: "8.3"
       regex: '^8\.[1-9]$'
     php_extensions:
-      description: Extensions, installées en paquets php<version>-<extension>.
-      default: mbstring xml curl zip intl
+      description: Extensions, installées en paquets php<version>-<extension>. Le driver PDO de DB_CONNECTION s'y ajoute seul.
+      default: mbstring xml curl zip intl sqlite3
     apt_packages:
       description: Paquets système en plus, par exemple les binaires appelés par les tests.
       default: ""
@@ -30,6 +30,10 @@ spec:
       description: Services du job, par exemple une base MySQL. Les variables DB_* restent dans le projet.
       type: array
       default: []
+    working_dir:
+      description: Dossier qui contient composer.json, relatif à la racine du dépôt, sans ./ initial ni / final.
+      default: "."
+      regex: '^(\.|[^./ ]([^ ]*[^/ ])?)$'
 ---
 $[[ inputs.job ]]:
   image: $[[ inputs.image ]]
@@ -44,20 +48,28 @@ $[[ inputs.job ]]:
     APT_PACKAGES: $[[ inputs.apt_packages ]]
     TEST_RUNNER: $[[ inputs.runner ]]
     TESTSUITE: $[[ inputs.testsuite ]]
+  # GitLab ne résout pas un chemin en ./ : le lock de la racine se lit sans préfixe.
   cache:
     key:
       prefix: composer
       files:
         - composer.lock
+        - $[[ inputs.working_dir ]]/composer.lock
     paths:
       - .composer-cache/
   before_script:
     - apt-get update -qq
     - |
+      case "$DB_CONNECTION" in
+        mysql|mariadb) db_extension=mysql ;;
+        pgsql) db_extension=pgsql ;;
+        *) db_extension="" ;;
+      esac
       apt-get install -y -qq --no-install-recommends ca-certificates git unzip composer \
-        "php${PHP_VERSION}-cli" $(for e in $PHP_EXTENSIONS; do printf 'php%s-%s ' "$PHP_VERSION" "$e"; done) \
+        "php${PHP_VERSION}-cli" $(for e in $PHP_EXTENSIONS $db_extension; do printf 'php%s-%s ' "$PHP_VERSION" "$e"; done) \
         $APT_PACKAGES >/dev/null
     - php -v
+    - cd "$[[ inputs.working_dir ]]"
     - composer install --no-interaction --no-progress --prefer-dist
     - |
       if [ -f artisan ]; then
@@ -66,14 +78,26 @@ $[[ inputs.job ]]:
       fi
     # Le port d'une base de service s'ouvre avant qu'elle accepte les connexions.
     - |
-      if [ "$DB_CONNECTION" = "mysql" ]; then
-        for i in $(seq 1 30); do
-          php -r 'new PDO("mysql:host=" . getenv("DB_HOST") . ";port=" . (getenv("DB_PORT") ?: "3306"), getenv("DB_USERNAME"), getenv("DB_PASSWORD"));' 2>/dev/null && break
+      case "$DB_CONNECTION" in
+        mysql|mariadb) db_port="${DB_PORT:-3306}"; DB_DSN="mysql:host=${DB_HOST};port=${db_port}" ;;
+        pgsql) db_port="${DB_PORT:-5432}"; DB_DSN="pgsql:host=${DB_HOST};port=${db_port}${DB_DATABASE:+;dbname=$DB_DATABASE}" ;;
+        *) DB_DSN="" ;;
+      esac
+      if [ -n "$DB_DSN" ]; then
+        export DB_DSN
+        # Seule la dernière erreur s'affiche : celles des tentatives précédentes noieraient le log.
+        deadline=$(( $(date +%s) + 60 ))
+        until db_error=$(php -r 'try { new PDO(getenv("DB_DSN"), getenv("DB_USERNAME"), getenv("DB_PASSWORD"), [PDO::ATTR_TIMEOUT => 2]); } catch (PDOException $e) { echo $e->getMessage(); exit(1); }' 2>&1); do
+          if [ "$(date +%s)" -ge "$deadline" ]; then
+            echo "Base $DB_CONNECTION injoignable sur ${DB_HOST}:${db_port} après 60 s : vérifier le service et les variables DB_*." >&2
+            echo "$db_error" >&2
+            exit 1
+          fi
           sleep 2
         done
       fi
   script:
-    - vendor/bin/$TEST_RUNNER ${TESTSUITE:+--testsuite="$TESTSUITE"} --log-junit junit.xml
+    - vendor/bin/$TEST_RUNNER ${TESTSUITE:+--testsuite="$TESTSUITE"} --log-junit "$CI_PROJECT_DIR/junit.xml"
   artifacts:
     when: always
     reports:

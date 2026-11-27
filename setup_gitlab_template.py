@@ -76,6 +76,8 @@ PROTECTED_BRANCHES = ("main", "staging", "develop")
 PROTECTED_TAG = "v*"
 NO_ONE = 0
 MAINTAINER = 40
+# requests n'a aucun délai par défaut : une instance qui ne répond plus bloquerait le script.
+TIMEOUT_SECONDS = 30
 
 
 def _access_levels(entry, key):
@@ -88,7 +90,7 @@ def check_response(resp, method, path):
 
 
 def api(session, base_url, method, path, **kwargs):
-    resp = session.request(method, f"{base_url}/api/v4{path}", **kwargs)
+    resp = session.request(method, f"{base_url}/api/v4{path}", timeout=TIMEOUT_SECONDS, **kwargs)
     check_response(resp, method, path)
     return resp.json() if resp.text else None
 
@@ -98,7 +100,7 @@ def api_all(session, base_url, path, params=None):
     params = {**(params or {}), "per_page": 100, "page": 1}
     items = []
     while params["page"]:
-        resp = session.get(f"{base_url}/api/v4{path}", params=params)
+        resp = session.get(f"{base_url}/api/v4{path}", params=params, timeout=TIMEOUT_SECONDS)
         check_response(resp, "GET", path)
         items.extend(resp.json())
         params["page"] = resp.headers.get("X-Next-Page")
@@ -164,7 +166,7 @@ def set_wip_limit(session, base_url, list_id, wip_limit):
       }
     }
     """
-    resp = session.post(f"{base_url}/api/graphql", json={
+    resp = session.post(f"{base_url}/api/graphql", timeout=TIMEOUT_SECONDS, json={
         "query": query,
         "variables": {"listId": f"gid://gitlab/List/{list_id}", "max": wip_limit},
     })
