@@ -4,6 +4,10 @@ spec:
       description: Version de PHP de l'image jakzal/phpqa.
       default: "8.3"
       regex: '^8\.[1-9]$'
+    working_dir:
+      description: Dossier qui contient composer.json, relatif à la racine du dépôt, sans ./ initial ni / final.
+      default: "."
+      regex: '^(\.|[^./ ]([^ ]*[^/ ])?)$'
 ---
 # L'image n'a pas toutes les extensions métier : les contrôles statiques n'en chargent aucune.
 .ci_php_quality:
@@ -12,14 +16,17 @@ spec:
   needs: []
   variables:
     COMPOSER_CACHE_DIR: $CI_PROJECT_DIR/.composer-cache
+  # GitLab ne résout pas un chemin en ./ : le lock de la racine se lit sans préfixe.
   cache:
     key:
       prefix: composer
       files:
         - composer.lock
+        - $[[ inputs.working_dir ]]/composer.lock
     paths:
       - .composer-cache/
   before_script:
+    - cd "$[[ inputs.working_dir ]]"
     - composer install --no-interaction --no-progress --prefer-dist --no-scripts --ignore-platform-req='ext-*'
 
 test_pint:
@@ -30,15 +37,25 @@ test_pint:
 test_phpstan:
   extends: .ci_php_quality
   rules:
-    - exists:
+    - if: '"$[[ inputs.working_dir ]]" == "."'
+      exists:
         - phpstan.neon
         - phpstan.neon.dist
+    - exists:
+        - $[[ inputs.working_dir ]]/phpstan.neon
+        - $[[ inputs.working_dir ]]/phpstan.neon.dist
   script:
     - vendor/bin/phpstan analyse --no-progress --memory-limit=1G
 
 # Lit composer.lock seul : pas besoin de vendor/.
 test_composer_audit:
   extends: .ci_php_quality
-  before_script: []
+  before_script:
+    - cd "$[[ inputs.working_dir ]]"
+  # Une faille publiée hors du projet ne doit pas bloquer une MR qui ne touche pas aux dépendances.
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      allow_failure: true
+    - when: on_success
   script:
     - composer audit --locked --no-interaction

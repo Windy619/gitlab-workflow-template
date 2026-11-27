@@ -32,8 +32,10 @@ class FakeGitLab:
         self.milestones = list(milestones)
         self.branches = list(branches)
         self.tags = list(tags)
+        self.timeouts = []
 
-    def get(self, url, params=None):
+    def get(self, url, params=None, timeout=None):
+        self.timeouts.append(timeout)
         self.calls.append(("GET", url))
         if url.endswith("/milestones"):
             # GitLab répond 400 si les deux paramètres arrivent ensemble.
@@ -49,7 +51,8 @@ class FakeGitLab:
             return Response(self.tags)
         raise AssertionError(f"GET inattendu : {url}")
 
-    def request(self, method, url, **kwargs):
+    def request(self, method, url, timeout=None, **kwargs):
+        self.timeouts.append(timeout)
         self.calls.append((method, url, kwargs.get("json")))
         return Response({})
 
@@ -81,6 +84,7 @@ class LabelsAndMilestoneTest(QuietTestCase):
                 posts = [call for call in gitlab.writes() if call[0] == "POST"]
                 self.assertEqual(len(posts), expected + 1)
                 self.assertTrue(all(call[1].startswith(f"{API}{scope}/") for call in posts))
+                self.assertEqual(set(gitlab.timeouts), {setup.TIMEOUT_SECONDS})
 
     def test_rerun_writes_nothing_when_up_to_date(self):
         labels = [{"name": title, "description": description, "id": 1}

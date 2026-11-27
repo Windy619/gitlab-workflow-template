@@ -14,6 +14,7 @@ workflow:
     - if: $CI_COMMIT_BRANCH =~ /^(develop|staging|main)$/
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
     - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "schedule"
 
 default:
   interruptible: true
@@ -23,3 +24,13 @@ default:
     when:
       - runner_system_failure
       - scheduler_failure
+
+# Base des jobs de déploiement. Un déploiement coupé ou rejoué seul laisse le serveur dans un
+# état inconnu, et un pipeline planifié sert aux contrôles, jamais à livrer.
+.deploy:
+  stage: deploy
+  interruptible: false
+  retry: 0
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
