@@ -8,7 +8,7 @@ spec:
       description: Version de uv, figée pour des installations reproductibles.
       default: "0.12.23"
     working_dir:
-      description: Dossier qui contient pyproject.toml et uv.lock.
+      description: Dossier qui contient pyproject.toml et uv.lock, relatif à la racine du dépôt, sans ./ initial ni / final.
       default: "."
 ---
 .ci_python_quality:
@@ -19,17 +19,21 @@ spec:
     UV_CACHE_DIR: $CI_PROJECT_DIR/.uv-cache
     # La version de Python vient de l'image : uv ne doit pas en télécharger une autre.
     UV_PYTHON_DOWNLOADS: never
+    # Un uv.lock en retard sur pyproject.toml fait échouer le job au lieu d'être recalculé en silence.
+    UV_LOCKED: "1"
+  # GitLab ne résout pas un chemin en ./ : le lock de la racine se lit sans préfixe.
   cache:
     key:
       prefix: uv
       files:
+        - uv.lock
         - $[[ inputs.working_dir ]]/uv.lock
     paths:
       - .uv-cache/
   before_script:
     - pip install --quiet --root-user-action=ignore uv==$[[ inputs.uv_version ]]
     - cd "$[[ inputs.working_dir ]]"
-    - uv sync --frozen
+    - uv sync
 
 test_ruff:
   extends: .ci_python_quality
@@ -45,9 +49,10 @@ test_mypy:
 test_pytest:
   extends: .ci_python_quality
   script:
-    - uv run pytest --junitxml=junit.xml
+    - uv run pytest --junitxml="$CI_PROJECT_DIR/junit.xml"
   artifacts:
     when: always
     reports:
-      junit: $[[ inputs.working_dir ]]/junit.xml
+      junit: junit.xml
     expire_in: 1 week
+
