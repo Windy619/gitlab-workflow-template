@@ -8,8 +8,12 @@ spec:
       description: Script npm de build.
       default: build
     artifact_path:
-      description: Dossier produit par le build, transmis aux jobs de déploiement.
+      description: Dossier produit par le build, relatif à la racine du dépôt, transmis aux jobs de déploiement.
       default: public/build/
+    working_dir:
+      description: Dossier qui contient package.json, relatif à la racine du dépôt, sans ./ initial ni / final.
+      default: "."
+      regex: '^(\.|[^./ ]([^ ]*[^/ ])?)$'
 ---
 build_assets:
   image: node:$[[ inputs.node_version ]]
@@ -17,14 +21,17 @@ build_assets:
   needs: []
   variables:
     npm_config_cache: $CI_PROJECT_DIR/.npm
+  # GitLab ne résout pas un chemin en ./ : le lock de la racine se lit sans préfixe.
   cache:
     key:
       prefix: npm
       files:
         - package-lock.json
+        - $[[ inputs.working_dir ]]/package-lock.json
     paths:
       - .npm/
   script:
+    - cd "$[[ inputs.working_dir ]]"
     - npm ci --include=dev --no-audit --no-fund --prefer-offline
     - npm run $[[ inputs.build_script ]]
   artifacts:

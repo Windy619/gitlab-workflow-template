@@ -30,6 +30,10 @@ spec:
       description: Services du job, par exemple une base MySQL. Les variables DB_* restent dans le projet.
       type: array
       default: []
+    working_dir:
+      description: Dossier qui contient composer.json, relatif à la racine du dépôt, sans ./ initial ni / final.
+      default: "."
+      regex: '^(\.|[^./ ]([^ ]*[^/ ])?)$'
 ---
 $[[ inputs.job ]]:
   image: $[[ inputs.image ]]
@@ -44,11 +48,13 @@ $[[ inputs.job ]]:
     APT_PACKAGES: $[[ inputs.apt_packages ]]
     TEST_RUNNER: $[[ inputs.runner ]]
     TESTSUITE: $[[ inputs.testsuite ]]
+  # GitLab ne résout pas un chemin en ./ : le lock de la racine se lit sans préfixe.
   cache:
     key:
       prefix: composer
       files:
         - composer.lock
+        - $[[ inputs.working_dir ]]/composer.lock
     paths:
       - .composer-cache/
   before_script:
@@ -63,6 +69,7 @@ $[[ inputs.job ]]:
         "php${PHP_VERSION}-cli" $(for e in $PHP_EXTENSIONS $db_extension; do printf 'php%s-%s ' "$PHP_VERSION" "$e"; done) \
         $APT_PACKAGES >/dev/null
     - php -v
+    - cd "$[[ inputs.working_dir ]]"
     - composer install --no-interaction --no-progress --prefer-dist
     - |
       if [ -f artisan ]; then
@@ -90,7 +97,7 @@ $[[ inputs.job ]]:
         done
       fi
   script:
-    - vendor/bin/$TEST_RUNNER ${TESTSUITE:+--testsuite="$TESTSUITE"} --log-junit junit.xml
+    - vendor/bin/$TEST_RUNNER ${TESTSUITE:+--testsuite="$TESTSUITE"} --log-junit "$CI_PROJECT_DIR/junit.xml"
   artifacts:
     when: always
     reports:

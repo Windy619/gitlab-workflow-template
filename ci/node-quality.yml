@@ -13,6 +13,10 @@ spec:
     test_script:
       description: Script npm des tests unitaires, ignoré si package.json ne le déclare pas.
       default: test
+    working_dir:
+      description: Dossier qui contient package.json, relatif à la racine du dépôt, sans ./ initial ni / final.
+      default: "."
+      regex: '^(\.|[^./ ]([^ ]*[^/ ])?)$'
 ---
 .ci_node_quality:
   image: node:$[[ inputs.node_version ]]
@@ -20,14 +24,17 @@ spec:
   needs: []
   variables:
     npm_config_cache: $CI_PROJECT_DIR/.npm
+  # GitLab ne résout pas un chemin en ./ : le lock de la racine se lit sans préfixe.
   cache:
     key:
       prefix: npm
       files:
         - package-lock.json
+        - $[[ inputs.working_dir ]]/package-lock.json
     paths:
       - .npm/
   before_script:
+    - cd "$[[ inputs.working_dir ]]"
     - npm ci --include=dev --no-audit --no-fund --prefer-offline
 
 test_lint:
@@ -38,8 +45,11 @@ test_lint:
 test_typecheck:
   extends: .ci_node_quality
   rules:
-    - exists:
+    - if: '"$[[ inputs.working_dir ]]" == "."'
+      exists:
         - tsconfig.json
+    - exists:
+        - $[[ inputs.working_dir ]]/tsconfig.json
   script:
     - npm run $[[ inputs.typecheck_script ]]
 

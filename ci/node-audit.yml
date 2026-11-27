@@ -4,6 +4,10 @@ spec:
       description: Version majeure de Node.js.
       default: "24"
       regex: '^[0-9]+$'
+    working_dir:
+      description: Dossier qui contient package.json, relatif à la racine du dépôt, sans ./ initial ni / final.
+      default: "."
+      regex: '^(\.|[^./ ]([^ ]*[^/ ])?)$'
 ---
 # Lit package-lock.json seul : pas besoin de node_modules. Seuls les niveaux high et critical
 # échouent, les alertes moindres des outils de build feraient du bruit à chaque pipeline.
@@ -17,4 +21,5 @@ test_npm_audit:
       allow_failure: true
     - when: on_success
   script:
+    - cd "$[[ inputs.working_dir ]]"
     - npm audit --audit-level=high
