@@ -21,8 +21,8 @@ spec:
       default: "8.3"
       regex: '^8\.[1-9]$'
     php_extensions:
-      description: Extensions, installées en paquets php<version>-<extension>.
-      default: mbstring xml curl zip intl
+      description: Extensions, installées en paquets php<version>-<extension>. Le driver PDO de DB_CONNECTION s'y ajoute seul.
+      default: mbstring xml curl zip intl sqlite3
     apt_packages:
       description: Paquets système en plus, par exemple les binaires appelés par les tests.
       default: ""
@@ -54,8 +54,13 @@ $[[ inputs.job ]]:
   before_script:
     - apt-get update -qq
     - |
+      case "$DB_CONNECTION" in
+        mysql|mariadb) db_extension=mysql ;;
+        pgsql) db_extension=pgsql ;;
+        *) db_extension="" ;;
+      esac
       apt-get install -y -qq --no-install-recommends ca-certificates git unzip composer \
-        "php${PHP_VERSION}-cli" $(for e in $PHP_EXTENSIONS; do printf 'php%s-%s ' "$PHP_VERSION" "$e"; done) \
+        "php${PHP_VERSION}-cli" $(for e in $PHP_EXTENSIONS $db_extension; do printf 'php%s-%s ' "$PHP_VERSION" "$e"; done) \
         $APT_PACKAGES >/dev/null
     - php -v
     - composer install --no-interaction --no-progress --prefer-dist
@@ -67,17 +72,18 @@ $[[ inputs.job ]]:
     # Le port d'une base de service s'ouvre avant qu'elle accepte les connexions.
     - |
       case "$DB_CONNECTION" in
-        mysql) db_port="${DB_PORT:-3306}"; DB_DSN="mysql:host=${DB_HOST};port=${db_port}" ;;
+        mysql|mariadb) db_port="${DB_PORT:-3306}"; DB_DSN="mysql:host=${DB_HOST};port=${db_port}" ;;
         pgsql) db_port="${DB_PORT:-5432}"; DB_DSN="pgsql:host=${DB_HOST};port=${db_port}${DB_DATABASE:+;dbname=$DB_DATABASE}" ;;
         *) DB_DSN="" ;;
       esac
       if [ -n "$DB_DSN" ]; then
         export DB_DSN
-        # PHP CLI écrit ses erreurs sur stdout : tout est redirigé pour ne pas noyer le log.
+        # Seule la dernière erreur s'affiche : celles des tentatives précédentes noieraient le log.
         deadline=$(( $(date +%s) + 60 ))
-        until php -r 'new PDO(getenv("DB_DSN"), getenv("DB_USERNAME"), getenv("DB_PASSWORD"), [PDO::ATTR_TIMEOUT => 2]);' >/dev/null 2>&1; do
+        until db_error=$(php -r 'try { new PDO(getenv("DB_DSN"), getenv("DB_USERNAME"), getenv("DB_PASSWORD"), [PDO::ATTR_TIMEOUT => 2]); } catch (PDOException $e) { echo $e->getMessage(); exit(1); }' 2>&1); do
           if [ "$(date +%s)" -ge "$deadline" ]; then
             echo "Base $DB_CONNECTION injoignable sur ${DB_HOST}:${db_port} après 60 s : vérifier le service et les variables DB_*." >&2
+            echo "$db_error" >&2
             exit 1
           fi
           sleep 2
