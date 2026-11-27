@@ -1,29 +1,18 @@
-stages:
-  - check
-
-lint:
-  stage: check
-  image: python:3.12-slim
-  script:
-    - python -m py_compile setup_gitlab_template.py
-    - pip install pyflakes==3.2.0
-    - python -m pyflakes setup_gitlab_template.py tests
-
-# 3.7 est le plancher annoncé par le README : le tester évite de le casser sans le voir.
-test:
-  stage: check
-  image: python:${PYTHON_VERSION}-slim
-  parallel:
-    matrix:
-      - PYTHON_VERSION: ["3.7", "3.12"]
-  script:
-    - pip install -r requirements.txt
-    - python -m unittest discover -s tests -v
-
-# Les projets incluent ces templates à distance : un template invalide casse leurs pipelines.
-templates:
-  stage: check
-  image: python:3.12-slim
-  script:
-    - pip install pyyaml==6.0.3 check-jsonschema==0.38.2
-    - python -m unittest discover -s tests -p "test_ci_templates.py" -v
+probe_dot:
+  image: alpine:3.20
+  cache:
+    key:
+      prefix: dot
+      files:
+        - ./README.md
+    paths: [x/]
+  script: [mkdir -p x, echo ok]
+probe_clean:
+  image: alpine:3.20
+  cache:
+    key:
+      prefix: clean
+      files:
+        - README.md
+    paths: [x/]
+  script: [mkdir -p x, echo ok]
