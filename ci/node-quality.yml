@@ -10,6 +10,9 @@ spec:
     typecheck_script:
       description: Script npm de vérification des types, lancé seulement si tsconfig.json existe.
       default: typecheck
+    test_script:
+      description: Script npm des tests unitaires, ignoré si package.json ne le déclare pas.
+      default: test
 ---
 .ci_node_quality:
   image: node:$[[ inputs.node_version ]]
@@ -39,3 +42,8 @@ test_typecheck:
         - tsconfig.json
   script:
     - npm run $[[ inputs.typecheck_script ]]
+
+test_unit:
+  extends: .ci_node_quality
+  script:
+    - npm run $[[ inputs.test_script ]] --if-present
