@@ -1,0 +1,12 @@
+{
+  "name": "fixture-node",
+  "description": "Projet de test des templates CI Node.js.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "node --check src/greeting.js",
+    "typecheck": "node --check build.js",
+    "test": "node --test",
+    "build": "node build.js"
+  }
+}

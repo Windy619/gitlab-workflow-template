@@ -1,9 +1,12 @@
 include:
-  - remote: https://gitlab.com/windy6191/gitlab-workflow-template/-/raw/v1.2.0/ci/base.yml
-  - remote: https://gitlab.com/windy6191/gitlab-workflow-template/-/raw/v1.2.0/ci/node-quality.yml
+  - remote: https://gitlab.com/windy6191/gitlab-workflow-template/-/raw/v1.3.0/ci/base.yml
+  - remote: https://gitlab.com/windy6191/gitlab-workflow-template/-/raw/v1.3.0/ci/node-quality.yml
     inputs:
-      node_version: "22"
-  - remote: https://gitlab.com/windy6191/gitlab-workflow-template/-/raw/v1.2.0/ci/node-build.yml
+      node_version: "24"
+  - remote: https://gitlab.com/windy6191/gitlab-workflow-template/-/raw/v1.3.0/ci/node-build.yml
     inputs:
-      node_version: "22"
+      node_version: "24"
       artifact_path: dist/
+  - remote: https://gitlab.com/windy6191/gitlab-workflow-template/-/raw/v1.3.0/ci/node-audit.yml
+    inputs:
+      node_version: "24"

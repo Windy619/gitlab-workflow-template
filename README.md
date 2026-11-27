@@ -72,16 +72,19 @@ Des morceaux de pipeline communs, dans [`ci/`](ci/), que chaque projet inclut au
 
 | Template | Jobs | Inputs |
 |---|---|---|
-| [`base.yml`](ci/base.yml) | aucun : étapes `build` `test` `deploy` `rollback`, déclencheurs, annulation des pipelines dépassés | |
-| [`php-quality.yml`](ci/php-quality.yml) | `test_pint`, `test_phpstan` (si `phpstan.neon` existe), `test_composer_audit` | `php_version` |
-| [`php-test.yml`](ci/php-test.yml) | `test_phpunit`, renommable | `job`, `runner`, `testsuite`, `image`, `php_version`, `php_extensions`, `apt_packages`, `services` |
-| [`node-build.yml`](ci/node-build.yml) | `build_assets` | `node_version`, `build_script`, `artifact_path` |
-| [`node-quality.yml`](ci/node-quality.yml) | `test_lint`, `test_typecheck` (si `tsconfig.json` existe) | `node_version`, `lint_script`, `typecheck_script` |
-| [`python-quality.yml`](ci/python-quality.yml) | `test_ruff`, `test_mypy`, `test_pytest`, avec uv | `python_version`, `uv_version`, `working_dir` |
+| [`base.yml`](ci/base.yml) | aucun : étapes `build` `test` `deploy` `rollback`, déclencheurs, annulation des pipelines dépassés, base `.deploy` des déploiements | |
+| [`php-quality.yml`](ci/php-quality.yml) | `test_pint`, `test_phpstan` (si `phpstan.neon` existe), `test_composer_audit` | `php_version`, `working_dir` |
+| [`php-test.yml`](ci/php-test.yml) | `test_phpunit`, renommable. Installe le driver PDO de `DB_CONNECTION` (`mysql`, `mariadb`, `pgsql`, SQLite par défaut), attend jusqu'à 60 s que la base accepte une connexion, puis échoue avec l'erreur PDO | `job`, `runner`, `testsuite`, `image`, `php_version`, `php_extensions`, `apt_packages`, `services`, `working_dir` |
+| [`node-build.yml`](ci/node-build.yml) | `build_assets` | `node_version`, `build_script`, `artifact_path`, `working_dir` |
+| [`node-quality.yml`](ci/node-quality.yml) | `test_lint`, `test_typecheck` (si `tsconfig.json` existe), `test_unit` (si `package.json` déclare le script) | `node_version`, `lint_script`, `typecheck_script`, `test_script`, `working_dir` |
+| [`node-audit.yml`](ci/node-audit.yml) | `test_npm_audit`, niveaux high et critical | `node_version`, `working_dir` |
+| [`python-quality.yml`](ci/python-quality.yml) | `test_ruff`, `test_mypy`, `test_pytest`, `test_pip_audit`, avec uv. Échoue si `uv.lock` n'est pas à jour | `python_version`, `uv_version`, `working_dir` |
 
-Chaque input a une valeur par défaut, décrite dans l'en-tête `spec` du template.
+Chaque input a une valeur par défaut, décrite dans l'en-tête `spec` du template. `working_dir` désigne le dossier du projet dans le dépôt (monorepo), `.` par défaut, toujours sans `./` initial : GitLab ne résout pas ce préfixe dans `rules:exists` ni dans les clés de cache. `artifact_path` reste relatif à la racine du dépôt.
 
-**Déclencheurs** (`base.yml`) : une branche de travail passe par le pipeline de sa MR, `develop`, `staging` et `main` ont toujours leur pipeline de branche, même quand une MR de batch part d'elles, et un tag `vX.Y.Z` lance le sien. Une branche poussée sans MR n'a pas de pipeline : la MR draft s'ouvre au démarrage du ticket.
+**Audits de dépendances** (`test_*_audit`) : en MR, un audit en échec affiche un avertissement sans bloquer le merge, puisqu'une faille publiée ailleurs ne doit pas bloquer une MR qui ne touche pas aux dépendances. Sur `develop`, `staging`, `main`, les tags et les pipelines planifiés, il fait échouer le pipeline. Un pipeline planifié chaque nuit sur `develop` (*Build > Pipeline schedules*) signale une faille sans attendre le prochain push.
+
+**Déclencheurs** (`base.yml`) : une branche de travail passe par le pipeline de sa MR, `develop`, `staging` et `main` ont toujours leur pipeline de branche, même quand une MR de batch part d'elles, un tag `vX.Y.Z` lance le sien, et un pipeline planifié tourne sur la branche choisie. Une branche poussée sans MR n'a pas de pipeline : la MR draft s'ouvre au démarrage du ticket.
 
 **Démarrer un projet** : copier le starter de sa stack en `.gitlab-ci.yml`, puis ajouter les jobs propres au projet (déploiement, tests spécifiques) sous les `include`.
 
@@ -95,7 +98,21 @@ Chaque input a une valeur par défaut, décrite dans l'en-tête `spec` du templa
 
 **Monter de version** : l'URL d'inclusion est épinglée sur un tag (`-/raw/v1.2.0/ci/...`), jamais sur une branche, pour qu'une modification ici ne change pas un pipeline sans que le projet l'ait décidé. Changer le tag dans les URL du projet suffit. Un changement cassant pour les projets (input renommé ou retiré, job renommé) est une version majeure.
 
-Les jobs de déploiement appartiennent encore à chaque projet et doivent poser `interruptible: false` : `base.yml` rend tous les jobs interruptibles par défaut.
+**Déployer** : les jobs de déploiement restent propres à chaque projet mais étendent `.deploy`. `base.yml` rend tous les jobs interruptibles et relance ceux qui tombent en panne d'infrastructure, alors qu'un déploiement ne doit être ni coupé ni rejoué seul. `.deploy` le garantit et écarte les pipelines planifiés. Un projet qui pose ses propres `rules` doit reprendre celles de `.deploy` en tête, sinon il les remplace :
+
+```yaml
+deploy_staging:
+  extends: .deploy
+  environment: staging
+  resource_group: staging
+  rules:
+    - !reference [.deploy, rules]
+    - if: $CI_COMMIT_BRANCH == "staging"
+  script:
+    - ./deploy.sh staging
+```
+
+`resource_group` empêche deux déploiements simultanés sur le même environnement.
 
 ## Prérequis
 
@@ -163,7 +180,9 @@ Le script peut être relancé sans risque :
 
 La stratégie de branches, le versionnement et le format des commits sont décrits dans [CONTRIBUTING.md](CONTRIBUTING.md).
 
-La CI GitLab vérifie le script à chaque push (syntaxe, analyse statique, tests sous Python 3.7 et 3.12) et les templates CI (inputs déclarés et utilisés, nommage des jobs, schéma GitLab, starters épinglés sur une même version). Pour lancer les tests en local :
+La CI de ce dépôt inclut ses propres templates en `local`, pour tester la version en cours : chaque template de stack tourne sur un projet minimal de [`tests/fixtures/`](tests/fixtures/), PHP contre MySQL 8.4 et PostgreSQL 17. Un template modifié qui ne fonctionne plus casse donc ce pipeline avant d'atteindre un projet.
+
+Elle vérifie aussi le script à chaque push (syntaxe, analyse statique, tests sous Python 3.7 et 3.12), les templates CI (inputs déclarés et utilisés, nommage des jobs, schéma GitLab, starters épinglés sur une même version, audits non bloquants en MR, `.deploy`) et l'égalité des copies de `.gitlab/` avec leur source. Pour lancer les tests en local :
 
 ```bash
 python -m unittest discover -s tests -v
