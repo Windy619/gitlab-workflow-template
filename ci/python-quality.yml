@@ -56,3 +56,17 @@ test_pytest:
       junit: junit.xml
     expire_in: 1 week
 
+# L'export du lock porte les hashes : pip-audit les vérifie sans résoudre ni installer.
+test_pip_audit:
+  extends: .ci_python_quality
+  before_script:
+    - pip install --quiet --root-user-action=ignore uv==$[[ inputs.uv_version ]]
+    - cd "$[[ inputs.working_dir ]]"
+  # Une faille publiée hors du projet ne doit pas bloquer une MR qui ne touche pas aux dépendances.
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      allow_failure: true
+    - when: on_success
+  script:
+    - uv export --no-emit-project --quiet --output-file requirements-audit.txt
+    - uvx pip-audit --disable-pip --requirement requirements-audit.txt

@@ -9,6 +9,7 @@ include:
       services:
         - mysql:8.4
   - remote: https://gitlab.com/windy6191/gitlab-workflow-template/-/raw/v1.3.0/ci/node-build.yml
+  - remote: https://gitlab.com/windy6191/gitlab-workflow-template/-/raw/v1.3.0/ci/node-audit.yml
 
 # Base de test propre au projet, fusionnée avec le job du template.
 test_phpunit:

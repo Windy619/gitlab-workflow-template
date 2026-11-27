@@ -40,5 +40,10 @@ test_phpstan:
 test_composer_audit:
   extends: .ci_php_quality
   before_script: []
+  # Une faille publiée hors du projet ne doit pas bloquer une MR qui ne touche pas aux dépendances.
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      allow_failure: true
+    - when: on_success
   script:
     - composer audit --locked --no-interaction
