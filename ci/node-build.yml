@@ -2,7 +2,7 @@ spec:
   inputs:
     node_version:
       description: Version majeure de Node.js.
-      default: "22"
+      default: "24"
       regex: '^[0-9]+$'
     build_script:
       description: Script npm de build.
