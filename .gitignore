@@ -5,3 +5,11 @@ venv/
 .env
 .idea/
 .vscode/
+vendor/
+node_modules/
+dist/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.phpunit.cache/
+junit.xml

@@ -1,8 +1,59 @@
-stages:
-  - check
+# Le dépôt applique ses propres templates, en local pour tester la version en cours et non le
+# dernier tag. Chaque template de stack tourne sur son projet de test de tests/fixtures/.
+include:
+  - local: ci/base.yml
+  - local: ci/php-quality.yml
+    inputs:
+      working_dir: tests/fixtures/php
+  - local: ci/php-test.yml
+    inputs:
+      job: test_php_mysql
+      working_dir: tests/fixtures/php
+      services:
+        - mysql:8.4
+  - local: ci/php-test.yml
+    inputs:
+      job: test_php_pgsql
+      working_dir: tests/fixtures/php
+      services:
+        - postgres:17
+  - local: ci/node-quality.yml
+    inputs:
+      working_dir: tests/fixtures/node
+  - local: ci/node-build.yml
+    inputs:
+      working_dir: tests/fixtures/node
+      artifact_path: tests/fixtures/node/dist/
+  - local: ci/node-audit.yml
+    inputs:
+      working_dir: tests/fixtures/node
+  - local: ci/python-quality.yml
+    inputs:
+      working_dir: tests/fixtures/python
 
-lint:
-  stage: check
+test_php_mysql:
+  variables:
+    MYSQL_DATABASE: app_test
+    MYSQL_ROOT_PASSWORD: root
+    DB_CONNECTION: mysql
+    DB_HOST: mysql
+    DB_DATABASE: app_test
+    DB_USERNAME: root
+    DB_PASSWORD: root
+
+test_php_pgsql:
+  variables:
+    POSTGRES_DB: app_test
+    POSTGRES_USER: app
+    POSTGRES_PASSWORD: app
+    DB_CONNECTION: pgsql
+    DB_HOST: postgres
+    DB_DATABASE: app_test
+    DB_USERNAME: app
+    DB_PASSWORD: app
+
+test_setup_lint:
+  stage: test
   image: python:3.12-slim
   script:
     - python -m py_compile setup_gitlab_template.py
@@ -10,8 +61,8 @@ lint:
     - python -m pyflakes setup_gitlab_template.py tests
 
 # 3.7 est le plancher annoncé par le README : le tester évite de le casser sans le voir.
-test:
-  stage: check
+test_setup:
+  stage: test
   image: python:${PYTHON_VERSION}-slim
   parallel:
     matrix:
@@ -21,8 +72,8 @@ test:
     - python -m unittest discover -s tests -v
 
 # Les projets incluent ces templates à distance : un template invalide casse leurs pipelines.
-templates:
-  stage: check
+test_templates:
+  stage: test
   image: python:3.12-slim
   script:
     - pip install pyyaml==6.0.3 check-jsonschema==0.38.2

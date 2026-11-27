@@ -1,0 +1,19 @@
+[project]
+name = "fixture-python"
+version = "0.1.0"
+description = "Projet de test des templates CI Python."
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["mypy", "pytest", "ruff"]
+
+[tool.uv]
+package = false
+
+[tool.mypy]
+files = ["greeting.py", "tests"]
+strict = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
